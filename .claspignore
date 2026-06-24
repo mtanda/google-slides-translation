@@ -1,0 +1,11 @@
+node_modules/**
+src/**
+html/**
+docs/**
+rollup.config.mjs
+tsconfig.json
+package.json
+package-lock.json
+.git/**
+.gitignore
+README.md
