@@ -191,6 +191,7 @@
   </div>
 
   <div id="status"></div>
+
   <script>
     document.addEventListener('DOMContentLoaded', function() {
       google.script.run
@@ -206,8 +207,7 @@
           document.getElementById('translateBtn').disabled = false;
         })
         .withFailureHandler(function(error) {
-          document.getElementById('status').textContent = 'Failed to load languages: ' + error.message;
-          document.getElementById('status').className = 'error';
+          showStatus('Failed to load languages: ' + error.message, 'error');
         })
         .getSupportedLanguages();
     });
@@ -218,51 +218,57 @@
 
       var scope = document.querySelector('input[name="scope"]:checked').value;
 
-      document.getElementById('translateBtn').disabled = true;
-      document.getElementById('spinner').style.display = 'block';
-      document.getElementById('status').textContent = '';
-      document.getElementById('status').className = '';
+      setTranslating(true);
+      hideStatus();
 
-      var successHandler = function(result) {
-        document.getElementById('translateBtn').disabled = false;
-        document.getElementById('spinner').style.display = 'none';
-        if (result.success) {
-          var msg = 'Done! Translated ' + result.elementsTranslated +
-            ' elements across ' + result.slidesTranslated + ' slides.';
+      var handler = scope === 'all' ? 'translateAllSlides' : 'translateCurrentSlide';
+
+      google.script.run
+        .withSuccessHandler(function(result) {
+          setTranslating(false);
           if (result.stoppedAtSlide) {
-            msg = 'Partial translation: ' + result.elementsTranslated +
+            showStatus(
+              'Partial translation: ' + result.elementsTranslated +
               ' elements across ' + result.slidesTranslated + ' slides. ' +
               'Stopped at slide ' + result.stoppedAtSlide + ' due to time limit. ' +
-              'Run again to continue.';
-            document.getElementById('status').className = '';
+              'Run again to continue.',
+              'warning'
+            );
+          } else if (result.success) {
+            showStatus(
+              'Translated ' + result.elementsTranslated +
+              ' elements across ' + result.slidesTranslated + ' slides.',
+              'success'
+            );
           } else {
-            document.getElementById('status').className = 'success';
+            showStatus(result.error || 'Unknown error occurred.', 'error');
           }
-          document.getElementById('status').textContent = msg;
-        } else {
-          document.getElementById('status').textContent = 'Error: ' + result.error;
-          document.getElementById('status').className = 'error';
-        }
-      };
+        })
+        .withFailureHandler(function(error) {
+          setTranslating(false);
+          showStatus(error.message || 'An unexpected error occurred.', 'error');
+        })
+        [handler](lang);
+    }
 
-      var failureHandler = function(error) {
-        document.getElementById('translateBtn').disabled = false;
-        document.getElementById('spinner').style.display = 'none';
-        document.getElementById('status').textContent = 'Error: ' + error.message;
-        document.getElementById('status').className = 'error';
-      };
+    function setTranslating(active) {
+      document.getElementById('translateBtn').disabled = active;
+      document.getElementById('spinner').style.display = active ? 'block' : 'none';
+      document.getElementById('progressText').style.display = active ? 'block' : 'none';
+    }
 
-      if (scope === 'all') {
-        google.script.run
-          .withSuccessHandler(successHandler)
-          .withFailureHandler(failureHandler)
-          .translateAllSlides(lang);
-      } else {
-        google.script.run
-          .withSuccessHandler(successHandler)
-          .withFailureHandler(failureHandler)
-          .translateCurrentSlide(lang);
-      }
+    function showStatus(message, type) {
+      var el = document.getElementById('status');
+      el.textContent = message;
+      el.className = type;
+      el.style.display = '';
+    }
+
+    function hideStatus() {
+      var el = document.getElementById('status');
+      el.textContent = '';
+      el.className = '';
+      el.style.display = 'none';
     }
   </script>
 </body>
