@@ -1,0 +1,25 @@
+{
+  "name": "google-slides-translation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "rollup -c",
+    "clean": "rm -rf dist",
+    "rebuild": "npm run clean && npm run build",
+    "push": "npm run build && npx @google/clasp push",
+    "deploy": "npm run push && npx @google/clasp deploy",
+    "open": "npx @google/clasp open",
+    "logs": "npx @google/clasp logs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@google/clasp": "^3.3.0",
+    "@rollup/plugin-node-resolve": "^16.0.0",
+    "@rollup/plugin-typescript": "^12.0.0",
+    "@types/google-apps-script": "^2.0.11",
+    "rollup": "^4.0.0",
+    "rollup-plugin-copy": "^3.5.0",
+    "typescript": "^5.7.0"
+  }
+}
