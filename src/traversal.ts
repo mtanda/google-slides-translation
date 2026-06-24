@@ -24,6 +24,13 @@ function processPageElement(
       }
       break;
     }
+    case SlidesApp.PageElementType.GROUP: {
+      const children = element.asGroup().getChildren();
+      for (const child of children) {
+        processPageElement(child, ranges);
+      }
+      break;
+    }
     case SlidesApp.PageElementType.TABLE: {
       const table = element.asTable();
       for (let r = 0; r < table.getNumRows(); r++) {
