@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Yoshi Yamaguchi <yoshi.yamaguchi@grafana.com>
+// SPDX-License-Identifier: Apache-2.0
+
 const cache = new Map<string, string>();
 
 export function translate(text: string, targetLanguage: string): string {

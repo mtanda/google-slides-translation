@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Yoshi Yamaguchi <yoshi.yamaguchi@grafana.com>
+// SPDX-License-Identifier: Apache-2.0
+
 import { translate } from "./translator";
 import { CapturedStyle } from "./types";
 

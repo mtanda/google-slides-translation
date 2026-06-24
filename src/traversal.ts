@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Yoshi Yamaguchi <yoshi.yamaguchi@grafana.com>
+// SPDX-License-Identifier: Apache-2.0
+
 export function collectTextRanges(
   slide: GoogleAppsScript.Slides.Slide
 ): GoogleAppsScript.Slides.TextRange[] {
