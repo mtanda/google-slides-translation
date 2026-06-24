@@ -80,3 +80,14 @@ function translateCurrentSlide(targetLanguage: string): TranslationResult {
     elementsTranslated,
   };
 }
+
+// GAS runtime entry points (referenced by menu, triggers, and google.script.run)
+const _gasEntryPoints = [
+  onOpen,
+  onInstall,
+  showSidebar,
+  getSupportedLanguages,
+  translateAllSlides,
+  translateCurrentSlide,
+];
+void _gasEntryPoints;
