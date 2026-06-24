@@ -43,7 +43,6 @@ function captureStyle(
   textStyle: GoogleAppsScript.Slides.TextStyle
 ): CapturedStyle {
   let foregroundColorHex: string | null = null;
-  let backgroundColorHex: string | null = null;
 
   try {
     const fg = textStyle.getForegroundColor();
@@ -54,14 +53,9 @@ function captureStyle(
     // mixed styles or unsupported color type
   }
 
-  try {
-    const bg = textStyle.getBackgroundColor();
-    if (bg) {
-      backgroundColorHex = bg.asRgbColor().asHexString();
-    }
-  } catch (_) {
-    // mixed styles or unsupported color type
-  }
+  // Background color is intentionally not captured. getBackgroundColor()
+  // returns a Color object even when no background is set, which would
+  // cause transparent backgrounds to become white after translation.
 
   let linkUrl: string | null = null;
   try {
@@ -81,7 +75,6 @@ function captureStyle(
     fontFamily: textStyle.getFontFamily(),
     fontSize: textStyle.getFontSize(),
     foregroundColorHex,
-    backgroundColorHex,
     linkUrl,
   };
 }
@@ -100,9 +93,6 @@ function applyStyle(
   if (captured.fontSize !== null) textStyle.setFontSize(captured.fontSize);
   if (captured.foregroundColorHex !== null) {
     textStyle.setForegroundColor(captured.foregroundColorHex);
-  }
-  if (captured.backgroundColorHex !== null) {
-    textStyle.setBackgroundColor(captured.backgroundColorHex);
   }
   if (captured.linkUrl !== null) {
     textStyle.setLinkUrl(captured.linkUrl);

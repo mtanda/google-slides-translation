@@ -17,6 +17,5 @@ export interface CapturedStyle {
   fontFamily: string | null;
   fontSize: number | null;
   foregroundColorHex: string | null;
-  backgroundColorHex: string | null;
   linkUrl: string | null;
 }
