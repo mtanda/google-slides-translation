@@ -5,9 +5,15 @@ import copy from "rollup-plugin-copy";
 function gasEntryPoint() {
   return {
     name: "gas-entry-point",
-    resolveId(id, importer) {
+    async resolveId(id, importer, options) {
       if (!importer) {
-        return { id, moduleSideEffects: "no-treeshake" };
+        const resolved = await this.resolve(id, id, {
+          skipSelf: true,
+          ...options,
+        });
+        if (resolved) {
+          return { ...resolved, moduleSideEffects: "no-treeshake" };
+        }
       }
       return null;
     },
@@ -16,6 +22,7 @@ function gasEntryPoint() {
 
 export default {
   input: "./src/index.ts",
+  treeshake: false,
   output: {
     file: "dist/index.js",
     format: "esm",
