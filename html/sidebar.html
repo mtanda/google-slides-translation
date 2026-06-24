@@ -153,10 +153,18 @@
         document.getElementById('translateBtn').disabled = false;
         document.getElementById('spinner').style.display = 'none';
         if (result.success) {
-          document.getElementById('status').textContent =
-            'Done! Translated ' + result.elementsTranslated +
+          var msg = 'Done! Translated ' + result.elementsTranslated +
             ' elements across ' + result.slidesTranslated + ' slides.';
-          document.getElementById('status').className = 'success';
+          if (result.stoppedAtSlide) {
+            msg = 'Partial translation: ' + result.elementsTranslated +
+              ' elements across ' + result.slidesTranslated + ' slides. ' +
+              'Stopped at slide ' + result.stoppedAtSlide + ' due to time limit. ' +
+              'Run again to continue.';
+            document.getElementById('status').className = '';
+          } else {
+            document.getElementById('status').className = 'success';
+          }
+          document.getElementById('status').textContent = msg;
         } else {
           document.getElementById('status').textContent = 'Error: ' + result.error;
           document.getElementById('status').className = 'error';

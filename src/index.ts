@@ -33,18 +33,35 @@ function translateAllSlides(targetLanguage: string): TranslationResult {
   const presentation = SlidesApp.getActivePresentation();
   const slides = presentation.getSlides();
   let elementsTranslated = 0;
+  let slidesTranslated = 0;
+  const startTime = Date.now();
+  const timeoutMs = 5 * 60 * 1000; // 5 minutes
 
   for (const slide of slides) {
+    if (Date.now() - startTime > timeoutMs) {
+      return {
+        success: true,
+        slidesTranslated,
+        elementsTranslated,
+        stoppedAtSlide: slidesTranslated + 1,
+        error:
+          "Translation stopped due to time limit. " +
+          "Translated " + slidesTranslated + " of " + slides.length + " slides. " +
+          "Please run again to continue from where it stopped.",
+      };
+    }
+
     const textRanges = collectTextRanges(slide);
     for (const textRange of textRanges) {
       translateTextRange(textRange, targetLanguage);
       elementsTranslated++;
     }
+    slidesTranslated++;
   }
 
   return {
     success: true,
-    slidesTranslated: slides.length,
+    slidesTranslated,
     elementsTranslated,
   };
 }
