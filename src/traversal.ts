@@ -7,6 +7,21 @@ export function collectTextRanges(
     processPageElement(element, ranges);
   }
 
+  try {
+    const notesPage = slide.getNotesPage();
+    if (notesPage) {
+      const notesShape = notesPage.getSpeakerNotesShape();
+      if (notesShape) {
+        const notesText = notesShape.getText();
+        if (notesText.asString().trim()) {
+          ranges.push(notesText);
+        }
+      }
+    }
+  } catch (_) {
+    // some slides may not have notes pages
+  }
+
   return ranges;
 }
 
