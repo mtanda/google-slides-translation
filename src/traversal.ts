@@ -51,6 +51,9 @@ function processPageElement(
       for (let r = 0; r < table.getNumRows(); r++) {
         for (let c = 0; c < table.getNumColumns(); c++) {
           const cell = table.getCell(r, c);
+          if (cell.getMergeState() === SlidesApp.CellMergeState.MERGED) {
+            continue;
+          }
           const cellText = cell.getText();
           if (cellText.asString().trim()) {
             ranges.push(cellText);
