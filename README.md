@@ -29,6 +29,16 @@ English, Japanese, Chinese (Simplified/Traditional), Korean, Spanish, French, Ge
 npm install
 ```
 
+#### Using Nix (optional)
+
+If you use [Nix](https://nixos.org/) with flakes enabled, you can enter a
+development shell that provides the pinned Node.js toolchain:
+
+```bash
+nix develop
+npm install
+```
+
 ### Build
 
 ```bash
