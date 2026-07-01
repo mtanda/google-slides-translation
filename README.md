@@ -6,6 +6,7 @@ A Google Slides add-on that translates all text elements in a presentation to a 
 
 - Translates text in shapes, text boxes, tables, grouped elements, and speaker notes
 - Preserves text formatting (bold, italic, font, color, etc.)
+- Preserves "shrink text to fit" autofit so shrunk text does not revert to full size
 - Supports translating all slides or the current slide only
 - Translation caching to avoid redundant API calls
 - Execution timeout protection for large presentations
@@ -69,6 +70,7 @@ src/
   translator.ts   — LanguageApp.translate wrapper with caching and retry
   traversal.ts    — Recursive slide element traversal
   formatting.ts   — Format-preserving text replacement via TextRange runs
+  autofit.ts      — Autofit capture/restore via the Slides advanced service
   languages.ts    — Supported language list
   types.ts        — Shared TypeScript interfaces
 html/
