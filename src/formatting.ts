@@ -98,7 +98,18 @@ export function rebuildTextRange(
 
   let offset = 0;
   rows.forEach((row, i) => {
-    const text = renderRow(row);
+    let text = renderRow(row);
+    // clear() leaves exactly one empty paragraph behind, which becomes the
+    // final paragraph once filled. insertText treats an embedded "\n" as
+    // "end this paragraph, start a new one", so inserting the last row's own
+    // trailing "\n" would create one further (unfilled) empty paragraph after
+    // it — a stray empty bullet at the end of a list. Only the very last row
+    // needs this trimmed; earlier rows' "\n" correctly seeds the next row's
+    // paragraph, which the next insertText immediately fills.
+    const isLastRow = i === rows.length - 1;
+    if (isLastRow && text.endsWith("\n")) {
+      text = text.slice(0, -1);
+    }
     if (text.length === 0) return;
     const inserted = textRange.insertText(offset, text);
     const style = styles[i] ?? styles[0];
