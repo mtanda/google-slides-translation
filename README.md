@@ -8,7 +8,10 @@ A Google Slides add-on that translates all text elements in a presentation to a 
 - Preserves text formatting (bold, italic, font, color, etc.)
 - Preserves "shrink text to fit" autofit so shrunk text does not revert to full size
 - Supports translating all slides or the current slide only
-- Translation caching to avoid redundant API calls
+- Translation memory in a linked Google Sheet: each run/unit is stored so results are reproducible
+- Deterministic re-runs: already-translated units are skipped, only newly added content is translated
+- Sheet-based fine-tuning: edit translations in the sheet and apply only the changed rows back
+- Body text and speaker notes are stored in separate tabs (`<lang>` and `<lang>-notes`)
 - Execution timeout protection for large presentations
 - Sidebar UI with language selection and progress display
 
@@ -66,10 +69,11 @@ npm run push
 
 ```
 src/
-  index.ts        — Entry point: menu, sidebar, translation RPCs
+  index.ts        — Entry point: menu, sidebar, translate/apply RPCs
   translator.ts   — LanguageApp.translate wrapper with caching and retry
-  traversal.ts    — Recursive slide element traversal
-  formatting.ts   — Format-preserving text replacement via TextRange runs
+  traversal.ts    — Recursive slide element traversal into per-run units
+  formatting.ts   — Format-preserving text rebuild from memory rows
+  sheet.ts        — Translation memory read/write in the linked spreadsheet
   autofit.ts      — Autofit capture/restore via the Slides advanced service
   languages.ts    — Supported language list
   types.ts        — Shared TypeScript interfaces
@@ -82,7 +86,22 @@ html/
 1. Open a Google Slides presentation
 2. Click **Slides Translator** > **Open Translator** in the menu bar
 3. Select a target language and scope (all slides or current slide)
-4. Click **Translate**
+4. Click **Translate**. A linked spreadsheet (`<presentation> - Translations`) is
+   created next to the presentation and filled with the translation memory.
+
+### Fine-tuning translations
+
+Edit translations in the sheet rather than directly on the slides, so your
+changes are not lost on the next run:
+
+1. Click **Open translation sheet** in the sidebar (or open it from Drive)
+2. Edit the `translatedText` column for the rows you want to change
+3. Click **Apply edits from sheet** — only the rows whose text differs from the
+   slide are rebuilt; everything else stays identical
+
+Re-running **Translate** never re-translates units already in the sheet, so
+existing (and manually edited) translations are stable; only newly added
+content is translated and appended.
 
 ## Known Limitations
 

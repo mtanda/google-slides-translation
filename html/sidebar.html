@@ -112,6 +112,54 @@
       box-shadow: none;
     }
 
+    button.secondary {
+      margin-top: 8px;
+      color: #1a73e8;
+      background-color: white;
+      border: 1px solid #dadce0;
+    }
+
+    button.secondary:hover:not(:disabled) {
+      background-color: #f1f3f4;
+      box-shadow: none;
+    }
+
+    button.secondary:active:not(:disabled) {
+      background-color: #e8eaed;
+    }
+
+    button.secondary:disabled {
+      background-color: white;
+      color: #bdc1c6;
+      border-color: #e8eaed;
+    }
+
+    .workflow-hint {
+      font-size: 12px;
+      color: #5f6368;
+      background-color: #f1f3f4;
+      border-radius: 4px;
+      padding: 8px 12px;
+      margin-bottom: 20px;
+      line-height: 1.6;
+    }
+
+    .open-sheet {
+      display: block;
+      margin-top: 12px;
+      font-size: 13px;
+      color: #1a73e8;
+      text-align: center;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .open-sheet[aria-disabled="true"] {
+      color: #bdc1c6;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
     .progress-area {
       margin-top: 20px;
       text-align: center;
@@ -168,6 +216,12 @@
 <body>
   <h3>Slides Translator</h3>
 
+  <div class="workflow-hint">
+    ① <strong>Translate</strong> &rarr; ② edit translations in the sheet
+    &rarr; ③ <strong>Apply edits</strong>. Re-running Translate keeps existing
+    translations unchanged and only translates newly added content.
+  </div>
+
   <div class="section">
     <label class="section-label" for="targetLang">Target Language</label>
     <select id="targetLang">
@@ -188,15 +242,19 @@
   </div>
 
   <button id="translateBtn" onclick="startTranslation()" disabled>Translate</button>
+  <button id="applyBtn" class="secondary" onclick="applyEdits()" disabled>Apply edits from sheet</button>
+  <a id="openSheet" class="open-sheet" aria-disabled="true" onclick="openSheet()">Open translation sheet</a>
 
   <div class="progress-area">
     <div class="spinner" id="spinner"></div>
-    <div class="progress-text" id="progressText">Translating... This may take a while for large presentations.</div>
+    <div class="progress-text" id="progressText">Working... This may take a while for large presentations.</div>
   </div>
 
   <div id="status"></div>
 
   <script>
+    var sheetUrl = null;
+
     document.addEventListener('DOMContentLoaded', function() {
       google.script.run
         .withSuccessHandler(function(languages) {
@@ -209,31 +267,33 @@
             select.appendChild(option);
           });
           document.getElementById('translateBtn').disabled = false;
+          document.getElementById('applyBtn').disabled = false;
         })
         .withFailureHandler(function(error) {
           showStatus('Failed to load languages: ' + error.message, 'error');
         })
         .getSupportedLanguages();
+
+      refreshSheetLink();
     });
 
     function startTranslation() {
       var lang = document.getElementById('targetLang').value;
       if (!lang) return;
 
-      var scope = document.querySelector('input[name="scope"]:checked').value;
+      var currentOnly = document.querySelector('input[name="scope"]:checked').value === 'current';
 
-      setTranslating(true);
+      setBusy(true);
       hideStatus();
-
-      var handler = scope === 'all' ? 'translateAllSlides' : 'translateCurrentSlide';
 
       google.script.run
         .withSuccessHandler(function(result) {
-          setTranslating(false);
+          setBusy(false);
+          refreshSheetLink();
           if (result.stoppedAtSlide) {
             showStatus(
-              'Partial translation: ' + result.elementsTranslated +
-              ' elements across ' + result.slidesTranslated + ' slides. ' +
+              'Partial run: translated ' + result.elementsTranslated +
+              ' new elements across ' + result.slidesTranslated + ' slides. ' +
               'Stopped at slide ' + result.stoppedAtSlide + ' due to time limit. ' +
               'Run again to continue.',
               'warning'
@@ -241,6 +301,40 @@
           } else if (result.success) {
             showStatus(
               'Translated ' + result.elementsTranslated +
+              ' new elements across ' + result.slidesTranslated + ' slides. ' +
+              'Edit the sheet, then Apply edits.',
+              'success'
+            );
+          } else {
+            showStatus(result.error || 'Unknown error occurred.', 'error');
+          }
+        })
+        .withFailureHandler(function(error) {
+          setBusy(false);
+          showStatus(error.message || 'An unexpected error occurred.', 'error');
+        })
+        .translatePresentation(lang, currentOnly);
+    }
+
+    function applyEdits() {
+      var lang = document.getElementById('targetLang').value;
+      if (!lang) return;
+
+      setBusy(true);
+      hideStatus();
+
+      google.script.run
+        .withSuccessHandler(function(result) {
+          setBusy(false);
+          if (result.stoppedAtSlide) {
+            showStatus(
+              'Partial apply: updated ' + result.elementsTranslated +
+              ' elements. Stopped due to time limit. Run Apply again to continue.',
+              'warning'
+            );
+          } else if (result.success) {
+            showStatus(
+              'Applied edits to ' + result.elementsTranslated +
               ' elements across ' + result.slidesTranslated + ' slides.',
               'success'
             );
@@ -249,14 +343,32 @@
           }
         })
         .withFailureHandler(function(error) {
-          setTranslating(false);
+          setBusy(false);
           showStatus(error.message || 'An unexpected error occurred.', 'error');
         })
-        [handler](lang);
+        .applyFromSheet(lang);
     }
 
-    function setTranslating(active) {
+    function refreshSheetLink() {
+      google.script.run
+        .withSuccessHandler(function(url) {
+          sheetUrl = url;
+          var link = document.getElementById('openSheet');
+          link.setAttribute('aria-disabled', url ? 'false' : 'true');
+        })
+        .withFailureHandler(function() {})
+        .getTranslationSheetUrl();
+    }
+
+    function openSheet() {
+      if (sheetUrl) {
+        window.open(sheetUrl, '_blank');
+      }
+    }
+
+    function setBusy(active) {
       document.getElementById('translateBtn').disabled = active;
+      document.getElementById('applyBtn').disabled = active;
       document.getElementById('spinner').style.display = active ? 'block' : 'none';
       document.getElementById('progressText').style.display = active ? 'block' : 'none';
     }

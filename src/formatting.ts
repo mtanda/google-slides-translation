@@ -2,44 +2,79 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { translate } from "./translator";
-import { CapturedStyle } from "./types";
+import { CapturedStyle, MemoryRow } from "./types";
+import { CollectedRange } from "./traversal";
 
-export function translateTextRange(
-  textRange: GoogleAppsScript.Slides.TextRange,
+// Build one MemoryRow per run for a collected range, translating each run.
+// The row order matches the run order so rebuildTextRange can re-apply them.
+export function buildRowsForRange(
+  collected: CollectedRange,
   targetLanguage: string
-): void {
+): MemoryRow[] {
+  const { textRange, location } = collected;
   const runs = textRange.getRuns();
-  if (runs.length === 0) return;
+  const context = textRange.asString().replace(/\n+$/, "");
+  const rows: MemoryRow[] = [];
 
-  const runData: Array<{ text: string; style: CapturedStyle }> = [];
-
-  for (const run of runs) {
+  runs.forEach((run, runIndex) => {
     const originalText = run.asString();
-    const style = captureStyle(run.getTextStyle());
+    const trailingNewline = originalText.endsWith("\n");
+    const sourceText = trailingNewline
+      ? originalText.slice(0, -1)
+      : originalText;
 
-    const trimmed = originalText.replace(/\n$/, "");
-    if (!trimmed || !trimmed.trim()) {
-      runData.push({ text: originalText, style });
-      continue;
-    }
+    // translate() returns whitespace-only input unchanged.
+    const translatedText = sourceText.trim()
+      ? translate(sourceText, targetLanguage)
+      : sourceText;
 
-    const translated = translate(trimmed, targetLanguage);
-    const suffix = originalText.endsWith("\n") ? "\n" : "";
-    runData.push({ text: translated + suffix, style });
-  }
+    rows.push({
+      location: { ...location, runIndex },
+      context,
+      sourceText,
+      translatedText,
+      trailingNewline,
+    });
+  });
+
+  return rows;
+}
+
+// Rebuild a TextRange from sheet rows (ordered by runIndex). Current run styles
+// are captured before clearing so manual font-size or layout tweaks made on the
+// slide survive re-application. Falls back to the first run's style when the run
+// count no longer matches the row count (e.g. runs were split manually).
+export function rebuildTextRange(
+  textRange: GoogleAppsScript.Slides.TextRange,
+  rows: MemoryRow[]
+): void {
+  if (rows.length === 0) return;
+
+  const runs = textRange.getRuns();
+  const styles = runs.map((run) => captureStyle(run.getTextStyle()));
 
   textRange.clear();
 
   let offset = 0;
-  for (const { text, style } of runData) {
-    if (text.length === 0) continue;
-    const insertedRange = textRange.insertText(offset, text);
-    applyStyle(insertedRange.getTextStyle(), style);
+  rows.forEach((row, i) => {
+    const text = row.translatedText + (row.trailingNewline ? "\n" : "");
+    if (text.length === 0) return;
+    const inserted = textRange.insertText(offset, text);
+    const style = styles[i] ?? styles[0];
+    if (style) applyStyle(inserted.getTextStyle(), style);
     offset += text.length;
-  }
+  });
 }
 
-function captureStyle(
+// Join the translatedText of an element's rows (in run order) the same way
+// rebuildTextRange would render it. Used to skip elements that already match.
+export function renderRows(rows: MemoryRow[]): string {
+  return rows
+    .map((row) => row.translatedText + (row.trailingNewline ? "\n" : ""))
+    .join("");
+}
+
+export function captureStyle(
   textStyle: GoogleAppsScript.Slides.TextStyle
 ): CapturedStyle {
   let foregroundColorHex: string | null = null;
@@ -79,7 +114,7 @@ function captureStyle(
   };
 }
 
-function applyStyle(
+export function applyStyle(
   textStyle: GoogleAppsScript.Slides.TextStyle,
   captured: CapturedStyle
 ): void {

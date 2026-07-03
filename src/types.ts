@@ -9,6 +9,28 @@ export interface TranslationResult {
   stoppedAtSlide?: number;
 }
 
+// A text unit is one run within one TextRange (shape, table cell, or notes).
+export type UnitKind = "shape" | "table" | "notes";
+
+export interface UnitLocation {
+  slideIndex: number; // 1-based, for humans
+  slideId: string; // Slide.getObjectId()
+  elementId: string; // PageElement.getObjectId() (shape/table/notes shape)
+  kind: UnitKind;
+  row: number | null; // table cell row (null for non-table)
+  col: number | null; // table cell column (null for non-table)
+  runIndex: number; // run order within the TextRange
+}
+
+// One row of the translation memory sheet.
+export interface MemoryRow {
+  location: UnitLocation;
+  context: string; // full element/cell text, read-only for humans
+  sourceText: string; // original (trimmed)
+  translatedText: string; // auto on first run, then user-editable
+  trailingNewline: boolean; // whether the original run ended with "\n"
+}
+
 export interface CapturedStyle {
   bold: boolean | null;
   italic: boolean | null;
