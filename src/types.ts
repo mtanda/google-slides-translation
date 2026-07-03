@@ -29,6 +29,11 @@ export interface MemoryRow {
   sourceText: string; // original (trimmed)
   translatedText: string; // auto on first run, then user-editable
   trailingNewline: boolean; // whether the original run ended with "\n"
+  // Overflow visualization (phase 8), computed per element and attached before
+  // writing. occupancyPercent is null when the box could not be measured;
+  // fontSuggestion is a pt value, the "要短縮" label, or "" when it fits.
+  occupancyPercent?: number | null;
+  fontSuggestion?: string;
 }
 
 // Inner text area of a box (points), after subtracting text insets. Used as

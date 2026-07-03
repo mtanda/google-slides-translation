@@ -12,6 +12,7 @@ A Google Slides add-on that translates all text elements in a presentation to a 
 - Deterministic re-runs: already-translated units are skipped, only newly added content is translated
 - Sheet-based fine-tuning: edit translations in the sheet and apply only the changed rows back
 - Body text and speaker notes are stored in separate tabs (`<lang>` and `<lang>-notes`)
+- Overflow risk visualization: an area/capacity model estimates whether each translation fits its box, shown as an occupancy percentage and a suggested font size, color-coded yellow/red in the sheet
 - Execution timeout protection for large presentations
 - Sidebar UI with language selection and progress display
 
@@ -102,6 +103,27 @@ changes are not lost on the next run:
 Re-running **Translate** never re-translates units already in the sheet, so
 existing (and manually edited) translations are stable; only newly added
 content is translated and appended.
+
+### Overflow risk columns
+
+Each row shows two computed columns next to `translatedText`:
+
+- `occupancy` — estimated percentage of the text box's height the translation
+  would need. Blank when the box could not be measured.
+- `suggestedFont` — a font size (pt) that would make the text fit, or `要短縮`
+  ("needs shortening") when even the readability-floor font size (80% of the
+  original, or 10pt, whichever is larger) would not be enough.
+
+Rows are colored by `occupancy`: **yellow** at 85–100% (tight, worth checking),
+**red** above 100% (does not fit). These are estimates from a language/font
+coefficient table, not exact glyph measurements, and are informational only —
+the add-on never resizes fonts or boxes automatically. Both columns are
+recalculated every time you run **Translate** or **Apply edits**, so editing
+`translatedText` and re-applying updates them.
+
+> Adding these columns changes the sheet's column layout; a translation sheet
+> created before this feature is incompatible. Delete its tabs and run
+> **Translate** again to rebuild them with the new columns.
 
 ## Known Limitations
 

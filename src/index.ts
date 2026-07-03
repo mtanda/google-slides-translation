@@ -20,8 +20,12 @@ import {
   getSpreadsheetUrl,
   groupKey,
   hideEmptySourceRows,
+  highlightOverflow,
+  IndexedMemoryRow,
   notesTabName,
   readRows,
+  readRowsIndexed,
+  updateComputedColumns,
 } from "./sheet";
 import { clearCache } from "./translator";
 import { captureAutofitScales, applyAutofitScales } from "./autofit";
@@ -75,6 +79,28 @@ function logOverflow(
     " cannotFit=" + cannotFit +
     " unmeasured=" + unmeasured
   );
+}
+
+// Convert phase 7 metrics into the sheet's display columns (phase 8):
+// occupancy as a one-decimal percent, and suggestedFont as a pt value, the
+// "要短縮" (needs shortening) label, or "" when the text already fits or the
+// box could not be measured.
+function metricsToFields(
+  metrics: OverflowMetrics
+): { occupancyPercent: number | null; fontSuggestion: string } {
+  const occupancyPercent =
+    metrics.occupancyRatio === null
+      ? null
+      : Math.round(metrics.occupancyRatio * 1000) / 10;
+
+  let fontSuggestion = "";
+  if (metrics.cannotFit) {
+    fontSuggestion = "要短縮";
+  } else if (metrics.suggestedFontSize !== null) {
+    fontSuggestion = metrics.suggestedFontSize.toFixed(1);
+  }
+
+  return { occupancyPercent, fontSuggestion };
 }
 
 function onOpen(): void {
@@ -145,9 +171,10 @@ function translatePresentation(
 
   const bodyRows: MemoryRow[] = [];
   const notesRows: MemoryRow[] = [];
-  // Ranges translated this run, kept so overflow can be evaluated after the
-  // autofit scale is baked into the font sizes (phase 7, suggestion-only).
-  const translatedRanges: CollectedRange[] = [];
+  // Rows are grouped by their source range so overflow metrics (evaluated once
+  // per box, after the autofit scale is baked) can be attached to every run row
+  // of that box before they are written to the sheet (phase 7 + phase 8).
+  const pendingGroups: Array<{ range: CollectedRange; rows: MemoryRow[] }> = [];
   let elementsTranslated = 0;
   let slidesTranslated = 0;
   const startTime = Date.now();
@@ -160,13 +187,14 @@ function translatePresentation(
     currentSlideId ?? undefined
   );
 
-  // Write memory rows and refresh the empty-source filter. Called on normal
+  // Write memory rows and refresh the filter/highlight. Called on normal
   // completion and on timeout so partial progress is not lost.
   const flush = (): void => {
     appendRows(ss, bodyTab, bodyRows);
     appendRows(ss, notesTab, notesRows);
     for (const tab of [bodyTab, notesTab]) {
       hideEmptySourceRows(ss, tab);
+      highlightOverflow(ss, tab);
     }
   };
 
@@ -197,29 +225,40 @@ function translatePresentation(
         }
         const rows = buildRowsForRange(range, targetLanguage);
         rebuildTextRange(range.textRange, rows);
-        if (range.location.kind === "notes") {
-          notesRows.push(...rows);
-        } else {
-          bodyRows.push(...rows);
-        }
-        translatedRanges.push(range);
+        pendingGroups.push({ range, rows });
         seenGroups.add(gk);
         elementsTranslated++;
       }
       slidesTranslated++;
     }
   } finally {
-    // Bake the shrink-to-fit scale into the translated text, then persist rows.
+    // Bake the shrink-to-fit scale into the translated text, then evaluate
+    // overflow: the font sizes now hold the effective (rendered) size, so pass
+    // scale 1. Suggestion-only — no slide changes. Metrics are attached to
+    // every run row of the box before the rows are persisted.
     applyAutofitScales(presentation, autofitScales);
+
+    const evaluated = pendingGroups.map(({ range, rows }) => ({
+      range,
+      rows,
+      metrics: evaluateOverflow(range.textRange, range.geometry, 1),
+    }));
+
+    for (const { range, rows, metrics } of evaluated) {
+      const fields = metricsToFields(metrics);
+      for (const row of rows) {
+        row.occupancyPercent = fields.occupancyPercent;
+        row.fontSuggestion = fields.fontSuggestion;
+      }
+      if (range.location.kind === "notes") {
+        notesRows.push(...rows);
+      } else {
+        bodyRows.push(...rows);
+      }
+    }
+
+    logOverflow(evaluated.map(({ range, metrics }) => ({ location: range.location, metrics })));
     flush();
-    // Evaluate overflow after baking: the font sizes now hold the effective
-    // (rendered) size, so pass scale 1. Suggestion-only — no slide changes.
-    logOverflow(
-      translatedRanges.map((r) => ({
-        location: r.location,
-        metrics: evaluateOverflow(r.textRange, r.geometry, 1),
-      }))
-    );
   }
 
   if (timedOut) {
@@ -295,10 +334,16 @@ function applyFromSheet(targetLanguage: string): TranslationResult {
     };
   }
 
-  // Apply both body and notes tabs.
-  const rows = readRows(ss, bodyTabName(targetLanguage)).concat(
-    readRows(ss, notesTabName(targetLanguage))
-  );
+  // Apply both body and notes tabs. Each row keeps its origin tab and sheet row
+  // number so recomputed occupancy/suggestedFont values can be written back to
+  // the exact cell after applying (phase 8).
+  const bodyTab = bodyTabName(targetLanguage);
+  const notesTab = notesTabName(targetLanguage);
+  type TaggedRow = IndexedMemoryRow & { tab: string };
+  const rows: TaggedRow[] = [
+    ...readRowsIndexed(ss, bodyTab).map((r) => ({ ...r, tab: bodyTab })),
+    ...readRowsIndexed(ss, notesTab).map((r) => ({ ...r, tab: notesTab })),
+  ];
   if (rows.length === 0) {
     return {
       success: false,
@@ -309,14 +354,14 @@ function applyFromSheet(targetLanguage: string): TranslationResult {
   }
 
   // Group rows by element-level unit and keep them ordered by runIndex.
-  const groups = new Map<string, MemoryRow[]>();
-  for (const row of rows) {
-    const key = groupKey(row.location);
+  const groups = new Map<string, TaggedRow[]>();
+  for (const tagged of rows) {
+    const key = groupKey(tagged.row.location);
     const list = groups.get(key);
     if (list) {
-      list.push(row);
+      list.push(tagged);
     } else {
-      groups.set(key, [row]);
+      groups.set(key, [tagged]);
     }
   }
 
@@ -332,6 +377,11 @@ function applyFromSheet(targetLanguage: string): TranslationResult {
     location: Omit<UnitLocation, "runIndex">;
     metrics: OverflowMetrics;
   }> = [];
+  // Recomputed occupancy/suggestedFont values to write back, per origin tab.
+  const columnUpdates = new Map<
+    string,
+    Array<{ rowNumber: number; occupancyPercent: number | null; fontSuggestion: string }>
+  >();
 
   for (const group of groups.values()) {
     if (Date.now() - startTime > TIMEOUT_MS) {
@@ -339,7 +389,7 @@ function applyFromSheet(targetLanguage: string): TranslationResult {
         success: true,
         slidesTranslated: touchedSlides.size,
         elementsTranslated: elementsApplied,
-        stoppedAtSlide: group[0].location.slideIndex,
+        stoppedAtSlide: group[0].row.location.slideIndex,
         error:
           "Apply stopped due to time limit. " +
           "Updated " + elementsApplied + " elements (" + processed + " of " +
@@ -348,25 +398,48 @@ function applyFromSheet(targetLanguage: string): TranslationResult {
     }
     processed++;
 
-    group.sort((a, b) => a.location.runIndex - b.location.runIndex);
-    const loc = group[0].location;
+    group.sort((a, b) => a.row.location.runIndex - b.row.location.runIndex);
+    const memoryRows = group.map((g) => g.row);
+    const loc = memoryRows[0].location;
     const textRange = resolveTextRange(index, loc);
     if (!textRange) {
       continue; // element was deleted since the sheet was written
     }
 
-    if (textRange.asString() === renderRows(group)) {
+    if (textRange.asString() === renderRows(memoryRows)) {
       continue; // already matches the sheet; nothing to do
     }
 
-    rebuildTextRange(textRange, group);
+    rebuildTextRange(textRange, memoryRows);
     elementsApplied++;
     touchedSlides.add(loc.slideId);
-    // Suggestion-only overflow check on the applied text (fonts already baked).
-    appliedMetrics.push({
-      location: loc,
-      metrics: evaluateOverflow(textRange, geometryForRef(index, loc), 1),
-    });
+
+    // Suggestion-only overflow check on the applied (edited) text, fonts
+    // already baked. The sheet's occupancy/suggestedFont cells are stale for
+    // this box now that its text changed, so recompute and write them back.
+    const metrics = evaluateOverflow(textRange, geometryForRef(index, loc), 1);
+    appliedMetrics.push({ location: loc, metrics });
+    const fields = metricsToFields(metrics);
+    for (const tagged of group) {
+      const list = columnUpdates.get(tagged.tab);
+      const entry = {
+        rowNumber: tagged.rowNumber,
+        occupancyPercent: fields.occupancyPercent,
+        fontSuggestion: fields.fontSuggestion,
+      };
+      if (list) {
+        list.push(entry);
+      } else {
+        columnUpdates.set(tagged.tab, [entry]);
+      }
+    }
+  }
+
+  for (const [tab, updates] of columnUpdates) {
+    updateComputedColumns(ss, tab, updates);
+  }
+  for (const tab of [bodyTab, notesTab]) {
+    highlightOverflow(ss, tab);
   }
 
   logOverflow(appliedMetrics);
