@@ -11,7 +11,12 @@ import {
   UnitLocation,
 } from "./types";
 import { collectRanges, CollectedRange } from "./traversal";
-import { buildRowsForRange, rebuildTextRange, renderRows } from "./formatting";
+import {
+  applyFontScale,
+  buildRowsForRange,
+  rebuildTextRange,
+  renderRows,
+} from "./formatting";
 import {
   appendRows,
   bodyTabName,
@@ -29,12 +34,16 @@ import {
 } from "./sheet";
 import { clearCache } from "./translator";
 import { captureAutofitScales, applyAutofitScales } from "./autofit";
-import { boxGeometryFromSize, evaluateOverflow } from "./metrics";
+import { boxGeometryFromSize, effectiveFontSize, evaluateOverflow } from "./metrics";
 
 const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 // Occupancy at or above this is worth logging as "tight or overflowing".
 const OVERFLOW_LOG_THRESHOLD = 0.85;
+
+// Below this difference (pt), a requested targetFontSize is treated as
+// already matching the current size — avoids re-applying due to float noise.
+const FONT_SIZE_TOLERANCE = 0.05;
 
 // Log the area-model overflow metrics for the given text boxes. This is
 // suggestion-only (phase 7): nothing on the slide is changed. Sheet columns and
@@ -101,6 +110,13 @@ function metricsToFields(
   }
 
   return { occupancyPercent, fontSuggestion };
+}
+
+// A user-typed targetFontSize is respected as-is (no readability floor
+// clamping — that guard only applies to phase 7's own suggestions), but must
+// be a usable positive number to pass to setFontSize.
+function isValidFontSize(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
 function onOpen(): void {
@@ -242,13 +258,20 @@ function translatePresentation(
       range,
       rows,
       metrics: evaluateOverflow(range.textRange, range.geometry, 1),
+      // Recorded once as the before-change baseline (phase 11); never
+      // overwritten by later Translate/Apply runs.
+      originalFontSize: effectiveFontSize(range.textRange, 1),
     }));
 
-    for (const { range, rows, metrics } of evaluated) {
+    for (const { range, rows, metrics, originalFontSize } of evaluated) {
       const fields = metricsToFields(metrics);
       for (const row of rows) {
         row.occupancyPercent = fields.occupancyPercent;
         row.fontSuggestion = fields.fontSuggestion;
+        row.originalFontSize = originalFontSize;
+        // Pre-fill with the phase 7 suggestion when there is one; null (blank
+        // cell) means "already fits" or "cannot fit by shrinking alone".
+        row.targetFontSize = metrics.suggestedFontSize;
       }
       if (range.location.kind === "notes") {
         notesRows.push(...rows);
@@ -406,17 +429,49 @@ function applyFromSheet(targetLanguage: string): TranslationResult {
       continue; // element was deleted since the sheet was written
     }
 
-    if (textRange.asString() === renderRows(memoryRows)) {
-      continue; // already matches the sheet; nothing to do
+    // Text and font-size changes are independent: a row may have an edited
+    // translation, a new targetFontSize, both, or neither.
+    const textMatches = textRange.asString() === renderRows(memoryRows);
+
+    const requestedTargetFontSize = memoryRows[0].targetFontSize ?? null;
+    let fontScale: number | null = null;
+    if (requestedTargetFontSize !== null) {
+      if (!isValidFontSize(requestedTargetFontSize)) {
+        Logger.log(
+          "[font-size] skipped invalid targetFontSize=" + requestedTargetFontSize +
+          " slide=" + loc.slideIndex + " el=" + loc.elementId
+        );
+      } else {
+        const currentSize = effectiveFontSize(textRange, 1);
+        if (currentSize === null) {
+          Logger.log(
+            "[font-size] skipped: box not measurable slide=" + loc.slideIndex +
+            " el=" + loc.elementId
+          );
+        } else if (Math.abs(requestedTargetFontSize - currentSize) > FONT_SIZE_TOLERANCE) {
+          fontScale = requestedTargetFontSize / currentSize;
+        }
+      }
     }
 
-    rebuildTextRange(textRange, memoryRows);
+    if (textMatches && fontScale === null) {
+      continue; // nothing to do
+    }
+
+    if (!textMatches) {
+      rebuildTextRange(textRange, memoryRows);
+    }
+    if (fontScale !== null) {
+      applyFontScale(textRange, fontScale);
+    }
     elementsApplied++;
     touchedSlides.add(loc.slideId);
 
-    // Suggestion-only overflow check on the applied (edited) text, fonts
-    // already baked. The sheet's occupancy/suggestedFont cells are stale for
-    // this box now that its text changed, so recompute and write them back.
+    // Suggestion-only overflow check on the applied (edited) text/font size.
+    // The sheet's occupancy/suggestedFont cells are stale for this box now,
+    // so recompute and write them back. originalFontSize/targetFontSize are
+    // left untouched — the former is a fixed baseline, the latter is the
+    // user's own input.
     const metrics = evaluateOverflow(textRange, geometryForRef(index, loc), 1);
     appliedMetrics.push({ location: loc, metrics });
     const fields = metricsToFields(metrics);

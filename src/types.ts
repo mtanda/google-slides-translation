@@ -40,6 +40,15 @@ export interface MemoryRow {
   // fontSuggestion is a pt value, the "要短縮" label, or "" when it fits.
   occupancyPercent?: number | null;
   fontSuggestion?: string;
+  // Font size apply (phase 11), attached per element. originalFontSize is
+  // recorded once at first Translate and never overwritten afterwards, as a
+  // stable before-change baseline. targetFontSize is user-editable: pre-filled
+  // with the phase 7 suggestion when available, otherwise left null (no
+  // change). Applying it scales every run in the box proportionally rather
+  // than setting an absolute size, so relative size differences within the
+  // box (e.g. an emphasized larger word) are preserved.
+  originalFontSize?: number | null;
+  targetFontSize?: number | null;
 }
 
 // Inner text area of a box (points), after subtracting text insets. Used as

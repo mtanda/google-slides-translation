@@ -226,6 +226,11 @@
     recalculated each time you Translate or Apply. Leading/trailing spaces
     used to align text with an overlapping shape are preserved automatically
     and are not shown in the sheet's text columns.
+    The <code>targetFontSize</code> column is pre-filled with a suggested pt
+    value when a box overflows; edit or clear it, then Apply to actually
+    resize the text (scaled proportionally, so relative sizes within a box
+    are kept). <code>originalFontSize</code> is a read-only record of the
+    size before any change.
   </div>
 
   <div class="section">

@@ -13,6 +13,7 @@ A Google Slides add-on that translates all text elements in a presentation to a 
 - Sheet-based fine-tuning: edit translations in the sheet and apply only the changed rows back
 - Body text and speaker notes are stored in separate tabs (`<lang>` and `<lang>-notes`)
 - Overflow risk visualization: an area/capacity model estimates whether each translation fits its box, shown as an occupancy percentage and a suggested font size, color-coded yellow/red in the sheet
+- Font size changes: a suggested `targetFontSize` is pre-filled for overflowing boxes; edit it (or leave the suggestion) and Apply to actually resize the text, scaled proportionally to preserve relative sizes within the box
 - Preserves leading/trailing spaces used to manually align text with an overlapping shape, and avoids duplicated trailing newlines, across the translation round-trip
 - Execution timeout protection for large presentations
 - Sidebar UI with language selection and progress display
@@ -117,13 +118,43 @@ Each row shows two computed columns next to `translatedText`:
 
 Rows are colored by `occupancy`: **yellow** at 85–100% (tight, worth checking),
 **red** above 100% (does not fit). These are estimates from a language/font
-coefficient table, not exact glyph measurements, and are informational only —
-the add-on never resizes fonts or boxes automatically. Both columns are
-recalculated every time you run **Translate** or **Apply edits**, so editing
-`translatedText` and re-applying updates them.
+coefficient table, not exact glyph measurements. `occupancy` and
+`suggestedFont` are read-only and recalculated every time you run
+**Translate** or **Apply edits**, so editing `translatedText` and re-applying
+updates them. The add-on never changes box size or position, and never
+re-enables autofit — the only thing it can resize is font size, and only
+through the `targetFontSize` column described below.
 
 > Adding these columns changes the sheet's column layout; a translation sheet
 > created before this feature is incompatible. Delete its tabs and run
+> **Translate** again to rebuild them with the new columns.
+
+### Applying a font size change
+
+Two more columns drive an actual font-size change, applied together with
+translation edits:
+
+- `originalFontSize` — read-only. Recorded once when the row is first created
+  by **Translate** and never overwritten afterwards, so it stays a stable
+  record of the size before any change.
+- `targetFontSize` — editable. Pre-filled with the `suggestedFont` value when
+  a box overflows and shrinking alone can fix it; left blank when the box
+  already fits or even the readability-floor size wouldn't be enough (`要短縮`
+  in `suggestedFont` — shorten the text instead).
+
+Edit `targetFontSize` (or leave the pre-filled suggestion) and click **Apply
+edits from sheet**. The add-on computes `targetFontSize / (current font size)`
+and multiplies every run's own current font size in the box by that ratio, so
+relative size differences within the box (e.g. an emphasized larger word) are
+preserved rather than flattened to one size. This applies even for rows whose
+`translatedText` didn't change — a font-size-only edit is applied on its own.
+
+A blank `targetFontSize` means no change; clearing it after a change has
+already been applied does not revert the size — type the original value back
+to undo. An invalid value (not a positive number) is skipped and logged
+instead of applied.
+
+> This also changes the sheet's column layout; delete existing tabs and run
 > **Translate** again to rebuild them with the new columns.
 
 ### Whitespace and newline preservation

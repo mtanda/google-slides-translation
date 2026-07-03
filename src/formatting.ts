@@ -196,3 +196,22 @@ export function applyStyle(
     textStyle.setLinkUrl(captured.linkUrl);
   }
 }
+
+// Multiply every run's current font size by `scale` (phase 11: apply a
+// user-chosen target font size proportionally). Scaling rather than setting an
+// absolute size preserves relative size differences between runs in the same
+// box (e.g. an emphasized larger word stays proportionally larger). Mirrors
+// applyAutofitScales (src/autofit.ts), but driven by an explicit user choice
+// recorded in the sheet rather than a captured shrink-to-fit scale.
+export function applyFontScale(
+  textRange: GoogleAppsScript.Slides.TextRange,
+  scale: number
+): void {
+  for (const run of textRange.getRuns()) {
+    const style = run.getTextStyle();
+    const size = style.getFontSize();
+    if (size) {
+      style.setFontSize(size * scale);
+    }
+  }
+}

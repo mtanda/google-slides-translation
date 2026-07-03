@@ -7,6 +7,10 @@ const PROP_KEY = "translationSheetId";
 
 // Column order of the memory sheet. occupancy / suggestedFont are computed by
 // the phase 7 area model and written here for phase 8 visualization.
+// originalFontSize / targetFontSize (phase 11) drive the actual font-size
+// apply: originalFontSize is recorded once at first Translate and never
+// overwritten; targetFontSize is user-editable and, when set, is applied as a
+// proportional scale to every run in the box on the next Apply.
 // leadingWhitespace / trailingWhitespace / trailingNewline are reconstruction
 // metadata (phase 9): peripheral whitespace and the trailing newline stripped
 // from sourceText/translatedText, restored verbatim on rebuild so it survives
@@ -21,9 +25,11 @@ const HEADERS = [
   "translatedText", // 7  G
   "occupancy", // 8  H  (percent; blank when not measurable)
   "suggestedFont", // 9  I  (pt, "要短縮", or blank)
-  "leadingWhitespace", // 10 J
-  "trailingWhitespace", // 11 K
-  "trailingNewline", // 12 L
+  "originalFontSize", // 10 J (pt; recorded once, read-only reference)
+  "targetFontSize", // 11 K (pt; user-editable, applied on Apply)
+  "leadingWhitespace", // 12 L
+  "trailingWhitespace", // 13 M
+  "trailingNewline", // 14 N
 ];
 
 // 1-based column indexes in HEADERS.
@@ -183,14 +189,24 @@ export function readRowsIndexed(
         translatedText: String(v[6]),
         // v[7] = occupancy, v[8] = suggestedFont are computed display columns;
         // not read back (phase 7 recomputes them on every Translate/Apply).
-        leadingWhitespace: String(v[9] ?? ""),
-        trailingWhitespace: String(v[10] ?? ""),
+        originalFontSize: parseOptionalNumber(v[9]),
+        targetFontSize: parseOptionalNumber(v[10]),
+        leadingWhitespace: String(v[11] ?? ""),
+        trailingWhitespace: String(v[12] ?? ""),
         trailingNewline:
-          v[11] === true || String(v[11]).toUpperCase() === "TRUE",
+          v[13] === true || String(v[13]).toUpperCase() === "TRUE",
       },
       rowNumber: 2 + i,
     };
   });
+}
+
+// Parse a sheet cell into a number, treating blank/non-numeric as "not set"
+// rather than 0 (a font size column left empty means "no change requested").
+function parseOptionalNumber(value: unknown): number | null {
+  if (value === "" || value === null || value === undefined) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
 }
 
 // Read all rows for a tab. Returns [] if the tab does not exist yet.
@@ -246,6 +262,8 @@ export function appendRows(
     r.translatedText,
     r.occupancyPercent ?? "",
     r.fontSuggestion ?? "",
+    r.originalFontSize ?? "",
+    r.targetFontSize ?? "",
     r.leadingWhitespace,
     r.trailingWhitespace,
     r.trailingNewline,
