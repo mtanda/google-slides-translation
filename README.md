@@ -13,6 +13,7 @@ A Google Slides add-on that translates all text elements in a presentation to a 
 - Sheet-based fine-tuning: edit translations in the sheet and apply only the changed rows back
 - Body text and speaker notes are stored in separate tabs (`<lang>` and `<lang>-notes`)
 - Overflow risk visualization: an area/capacity model estimates whether each translation fits its box, shown as an occupancy percentage and a suggested font size, color-coded yellow/red in the sheet
+- Preserves leading/trailing spaces used to manually align text with an overlapping shape, and avoids duplicated trailing newlines, across the translation round-trip
 - Execution timeout protection for large presentations
 - Sidebar UI with language selection and progress display
 
@@ -123,6 +124,25 @@ recalculated every time you run **Translate** or **Apply edits**, so editing
 
 > Adding these columns changes the sheet's column layout; a translation sheet
 > created before this feature is incompatible. Delete its tabs and run
+> **Translate** again to rebuild them with the new columns.
+
+### Whitespace and newline preservation
+
+Some text boxes use leading spaces to visually align text with an overlapping
+shape (e.g. an icon). These spaces — and any trailing spaces before the run's
+newline — are captured separately and restored verbatim after translation, so
+they are not lost even though translation services normally trim edge
+whitespace. They are stored in hidden `leadingWhitespace` /
+`trailingWhitespace` columns rather than embedded in `sourceText` /
+`translatedText`, so they don't get accidentally deleted while editing a
+translation in the sheet.
+
+Runs that span multiple lines are translated one paragraph at a time instead
+of as a single multi-line string, which avoids a translation service
+occasionally reintroducing an extra line break — previously visible as a
+stray blank line at the end of a translated box.
+
+> This also changes the sheet's column layout; delete existing tabs and run
 > **Translate** again to rebuild them with the new columns.
 
 ## Known Limitations

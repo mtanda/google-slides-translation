@@ -3,17 +3,21 @@
 
 const cache = new Map<string, string>();
 
+// Translates a single paragraph of text. Callers are expected to pass text
+// with no leading/trailing whitespace and no embedded newlines (split
+// multi-line runs into paragraphs first); the caller alone is responsible for
+// restoring any peripheral whitespace/newlines afterwards. The return value is
+// defensively trimmed so incidental whitespace the translation service adds
+// or drops never leaks into the caller's reconstruction.
 export function translate(text: string, targetLanguage: string): string {
-  const trimmed = text.replace(/\n$/, "");
-  if (!trimmed || !trimmed.trim()) {
+  if (!text || !text.trim()) {
     return text;
   }
 
-  const cacheKey = `${targetLanguage}:${trimmed}`;
+  const cacheKey = `${targetLanguage}:${text}`;
   const cached = cache.get(cacheKey);
   if (cached !== undefined) {
-    const suffix = text.endsWith("\n") ? "\n" : "";
-    return cached + suffix;
+    return cached;
   }
 
   let result: string;
@@ -22,7 +26,7 @@ export function translate(text: string, targetLanguage: string): string {
 
   while (true) {
     try {
-      result = LanguageApp.translate(trimmed, "", targetLanguage);
+      result = LanguageApp.translate(text, "", targetLanguage);
       break;
     } catch (e) {
       retries++;
@@ -31,14 +35,13 @@ export function translate(text: string, targetLanguage: string): string {
     }
   }
 
-  if (!result || !result.trim()) {
-    result = trimmed;
+  result = result.trim();
+  if (!result) {
+    result = text;
   }
 
   cache.set(cacheKey, result);
-
-  const suffix = text.endsWith("\n") ? "\n" : "";
-  return result + suffix;
+  return result;
 }
 
 export function clearCache(): void {

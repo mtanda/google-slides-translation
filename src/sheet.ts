@@ -7,6 +7,10 @@ const PROP_KEY = "translationSheetId";
 
 // Column order of the memory sheet. occupancy / suggestedFont are computed by
 // the phase 7 area model and written here for phase 8 visualization.
+// leadingWhitespace / trailingWhitespace / trailingNewline are reconstruction
+// metadata (phase 9): peripheral whitespace and the trailing newline stripped
+// from sourceText/translatedText, restored verbatim on rebuild so it survives
+// the translation round-trip and sheet edits.
 const HEADERS = [
   "slideIndex", // 1  A
   "slideId", // 2  B
@@ -17,7 +21,9 @@ const HEADERS = [
   "translatedText", // 7  G
   "occupancy", // 8  H  (percent; blank when not measurable)
   "suggestedFont", // 9  I  (pt, "要短縮", or blank)
-  "trailingNewline", // 10 J
+  "leadingWhitespace", // 10 J
+  "trailingWhitespace", // 11 K
+  "trailingNewline", // 12 L
 ];
 
 // 1-based column indexes in HEADERS.
@@ -177,7 +183,10 @@ export function readRowsIndexed(
         translatedText: String(v[6]),
         // v[7] = occupancy, v[8] = suggestedFont are computed display columns;
         // not read back (phase 7 recomputes them on every Translate/Apply).
-        trailingNewline: v[9] === true || String(v[9]).toUpperCase() === "TRUE",
+        leadingWhitespace: String(v[9] ?? ""),
+        trailingWhitespace: String(v[10] ?? ""),
+        trailingNewline:
+          v[11] === true || String(v[11]).toUpperCase() === "TRUE",
       },
       rowNumber: 2 + i,
     };
@@ -237,6 +246,8 @@ export function appendRows(
     r.translatedText,
     r.occupancyPercent ?? "",
     r.fontSuggestion ?? "",
+    r.leadingWhitespace,
+    r.trailingWhitespace,
     r.trailingNewline,
   ]);
 

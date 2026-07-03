@@ -5,6 +5,40 @@ import { translate } from "./translator";
 import { CapturedStyle, MemoryRow } from "./types";
 import { CollectedRange } from "./traversal";
 
+// Split off leading/trailing whitespace (not newlines) from a string. An
+// all-whitespace input puts everything into `leading` so nothing is lost.
+function splitPeripheralWhitespace(text: string): {
+  leading: string;
+  core: string;
+  trailing: string;
+} {
+  if (!text.trim()) {
+    return { leading: text, core: "", trailing: "" };
+  }
+  const leadingMatch = text.match(/^\s+/);
+  const trailingMatch = text.match(/\s+$/);
+  const leading = leadingMatch ? leadingMatch[0] : "";
+  const trailing = trailingMatch ? trailingMatch[0] : "";
+  const core = text.slice(leading.length, text.length - trailing.length);
+  return { leading, core, trailing };
+}
+
+// Translate a (possibly multi-line) run core paragraph by paragraph, so the
+// translation service never sees an embedded newline — passing multi-line
+// text to LanguageApp.translate can reintroduce or duplicate line breaks in
+// its output. Each line's own leading/trailing whitespace is preserved around
+// its translated core.
+function translateCore(core: string, targetLanguage: string): string {
+  return core
+    .split("\n")
+    .map((line) => {
+      const { leading, core: lineCore, trailing } = splitPeripheralWhitespace(line);
+      if (!lineCore) return line; // blank or whitespace-only line
+      return leading + translate(lineCore, targetLanguage) + trailing;
+    })
+    .join("\n");
+}
+
 // Build one MemoryRow per run for a collected range, translating each run.
 // The row order matches the run order so rebuildTextRange can re-apply them.
 export function buildRowsForRange(
@@ -19,13 +53,18 @@ export function buildRowsForRange(
   runs.forEach((run, runIndex) => {
     const originalText = run.asString();
     const trailingNewline = originalText.endsWith("\n");
-    const sourceText = trailingNewline
+    const withoutNewline = trailingNewline
       ? originalText.slice(0, -1)
       : originalText;
 
-    // translate() returns whitespace-only input unchanged.
-    const translatedText = sourceText.trim()
-      ? translate(sourceText, targetLanguage)
+    // Peripheral whitespace (e.g. leading spaces used to manually align text
+    // with an overlapping shape) is captured here and restored verbatim on
+    // rebuild, never left to the translation service to preserve.
+    const { leading: leadingWhitespace, core: sourceText, trailing: trailingWhitespace } =
+      splitPeripheralWhitespace(withoutNewline);
+
+    const translatedText = sourceText
+      ? translateCore(sourceText, targetLanguage)
       : sourceText;
 
     rows.push({
@@ -34,6 +73,8 @@ export function buildRowsForRange(
       sourceText,
       translatedText,
       trailingNewline,
+      leadingWhitespace,
+      trailingWhitespace,
     });
   });
 
@@ -57,7 +98,7 @@ export function rebuildTextRange(
 
   let offset = 0;
   rows.forEach((row, i) => {
-    const text = row.translatedText + (row.trailingNewline ? "\n" : "");
+    const text = renderRow(row);
     if (text.length === 0) return;
     const inserted = textRange.insertText(offset, text);
     const style = styles[i] ?? styles[0];
@@ -66,12 +107,23 @@ export function rebuildTextRange(
   });
 }
 
-// Join the translatedText of an element's rows (in run order) the same way
+// Render one row's full text: peripheral whitespace restored around the
+// translated core, followed by the trailing newline if the original run had
+// one. `?? ""` guards rows read from a sheet written before these columns
+// existed (undefined at runtime despite the type).
+function renderRow(row: MemoryRow): string {
+  return (
+    (row.leadingWhitespace ?? "") +
+    row.translatedText +
+    (row.trailingWhitespace ?? "") +
+    (row.trailingNewline ? "\n" : "")
+  );
+}
+
+// Join the rendered text of an element's rows (in run order) the same way
 // rebuildTextRange would render it. Used to skip elements that already match.
 export function renderRows(rows: MemoryRow[]): string {
-  return rows
-    .map((row) => row.translatedText + (row.trailingNewline ? "\n" : ""))
-    .join("");
+  return rows.map(renderRow).join("");
 }
 
 export function captureStyle(

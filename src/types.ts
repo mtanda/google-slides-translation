@@ -26,9 +26,15 @@ export interface UnitLocation {
 export interface MemoryRow {
   location: UnitLocation;
   context: string; // full element/cell text, read-only for humans
-  sourceText: string; // original (trimmed)
+  sourceText: string; // original core text (surrounding whitespace stripped)
   translatedText: string; // auto on first run, then user-editable
   trailingNewline: boolean; // whether the original run ended with "\n"
+  // Leading/trailing whitespace captured from the original run (e.g. spaces
+  // used to manually align text with an overlapping shape), excluding the
+  // trailing "\n" tracked separately above. Restored verbatim around
+  // translatedText on rebuild so it survives the translation round-trip.
+  leadingWhitespace: string;
+  trailingWhitespace: string;
   // Overflow visualization (phase 8), computed per element and attached before
   // writing. occupancyPercent is null when the box could not be measured;
   // fontSuggestion is a pt value, the "要短縮" label, or "" when it fits.
