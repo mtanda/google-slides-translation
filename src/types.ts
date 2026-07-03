@@ -31,6 +31,26 @@ export interface MemoryRow {
   trailingNewline: boolean; // whether the original run ended with "\n"
 }
 
+// Inner text area of a box (points), after subtracting text insets. Used as
+// the denominator of the overflow area model.
+export interface BoxGeometry {
+  availableWidth: number; // pt, box width minus left/right insets
+  availableHeight: number; // pt, box height minus top/bottom insets
+}
+
+// Result of the area/capacity overflow model for one element (shape or cell).
+// occupancyRatio is requiredHeight / availableHeight; > 1 means the text does
+// not fit. suggestedFontSize is the font that would fit while staying readable;
+// it is null when the text already fits or when shrinking cannot fit it (in
+// which case cannotFit is true and the text must be shortened / relaid out).
+// Any field is null when the box could not be measured.
+export interface OverflowMetrics {
+  occupancyRatio: number | null;
+  requiredLines: number | null;
+  suggestedFontSize: number | null;
+  cannotFit: boolean;
+}
+
 export interface CapturedStyle {
   bold: boolean | null;
   italic: boolean | null;

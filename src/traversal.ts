@@ -1,15 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Yoshi Yamaguchi <yoshi.yamaguchi@grafana.com>
 // SPDX-License-Identifier: Apache-2.0
 
-import { UnitLocation } from "./types";
+import { BoxGeometry, UnitLocation } from "./types";
+import { boxGeometryFromSize } from "./metrics";
 
 // A TextRange paired with its location on the slide. The runIndex is assigned
 // later, per run, when the rows are built. `top` is the element's vertical
 // position on the page, used to order rows top-to-bottom within a slide.
+// `geometry` is the usable text area for the overflow model (phase 7); it is
+// null when the box could not be measured (e.g. speaker notes).
 export interface CollectedRange {
   location: Omit<UnitLocation, "runIndex">;
   textRange: GoogleAppsScript.Slides.TextRange;
   top: number;
+  geometry: BoxGeometry | null;
 }
 
 function elementTop(element: GoogleAppsScript.Slides.PageElement): number {
@@ -17,6 +21,36 @@ function elementTop(element: GoogleAppsScript.Slides.PageElement): number {
     return element.getTop();
   } catch (_) {
     return 0; // some elements may not expose a position
+  }
+}
+
+// Usable text area of a shape-like element.
+function shapeGeometry(
+  element: GoogleAppsScript.Slides.PageElement
+): BoxGeometry | null {
+  try {
+    return boxGeometryFromSize(element.getWidth(), element.getHeight());
+  } catch (_) {
+    return null;
+  }
+}
+
+// Approximate a table cell's box by splitting the table's outer size evenly
+// across rows and columns. Per-cell sizes are not exposed by the Slides API, so
+// this is a best-effort estimate (uneven column widths are not reflected).
+function cellGeometry(
+  element: GoogleAppsScript.Slides.PageElement,
+  numRows: number,
+  numCols: number
+): BoxGeometry | null {
+  try {
+    if (numRows <= 0 || numCols <= 0) return null;
+    return boxGeometryFromSize(
+      element.getWidth() / numCols,
+      element.getHeight() / numRows
+    );
+  } catch (_) {
+    return null;
   }
 }
 
@@ -47,6 +81,7 @@ export function collectRanges(
         },
         textRange: notesShape.getText(),
         top: 0, // notes live on a separate page; ordering is not meaningful
+        geometry: null, // notes boxes are scrollable; overflow is not meaningful
       });
     }
   } catch (_) {
@@ -80,6 +115,7 @@ function processElement(
           },
           textRange,
           top: elementTop(element),
+          geometry: shapeGeometry(element),
         });
       }
       break;
@@ -97,8 +133,11 @@ function processElement(
       const table = element.asTable();
       const tableId = table.getObjectId();
       const tableTop = elementTop(element);
-      for (let r = 0; r < table.getNumRows(); r++) {
-        for (let c = 0; c < table.getNumColumns(); c++) {
+      const numRows = table.getNumRows();
+      const numCols = table.getNumColumns();
+      const geometry = cellGeometry(element, numRows, numCols);
+      for (let r = 0; r < numRows; r++) {
+        for (let c = 0; c < numCols; c++) {
           const cell = table.getCell(r, c);
           if (cell.getMergeState() === SlidesApp.CellMergeState.MERGED) {
             continue;
@@ -116,6 +155,7 @@ function processElement(
               },
               textRange: cellText,
               top: tableTop,
+              geometry,
             });
           }
         }

@@ -2,8 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { LANGUAGES, LanguageOption } from "./languages";
-import { MemoryRow, TranslationResult, UnitKind, UnitLocation } from "./types";
-import { collectRanges } from "./traversal";
+import {
+  BoxGeometry,
+  MemoryRow,
+  OverflowMetrics,
+  TranslationResult,
+  UnitKind,
+  UnitLocation,
+} from "./types";
+import { collectRanges, CollectedRange } from "./traversal";
 import { buildRowsForRange, rebuildTextRange, renderRows } from "./formatting";
 import {
   appendRows,
@@ -18,8 +25,57 @@ import {
 } from "./sheet";
 import { clearCache } from "./translator";
 import { captureAutofitScales, applyAutofitScales } from "./autofit";
+import { boxGeometryFromSize, evaluateOverflow } from "./metrics";
 
 const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+// Occupancy at or above this is worth logging as "tight or overflowing".
+const OVERFLOW_LOG_THRESHOLD = 0.85;
+
+// Log the area-model overflow metrics for the given text boxes. This is
+// suggestion-only (phase 7): nothing on the slide is changed. Sheet columns and
+// coloring come in phase 8; here we only compute and report so partial coverage
+// (e.g. unmeasurable boxes) is visible instead of silently dropped.
+function logOverflow(
+  ranges: Array<{ location: Omit<UnitLocation, "runIndex">; metrics: OverflowMetrics }>
+): void {
+  let measured = 0;
+  let overflow = 0;
+  let cannotFit = 0;
+  let unmeasured = 0;
+
+  for (const { location, metrics } of ranges) {
+    if (metrics.occupancyRatio === null) {
+      unmeasured++;
+      continue;
+    }
+    measured++;
+    if (metrics.occupancyRatio > 1) overflow++;
+    if (metrics.cannotFit) cannotFit++;
+
+    if (metrics.occupancyRatio >= OVERFLOW_LOG_THRESHOLD) {
+      const suggestion = metrics.cannotFit
+        ? "needs-shortening"
+        : metrics.suggestedFontSize
+        ? metrics.suggestedFontSize.toFixed(1) + "pt"
+        : "-";
+      Logger.log(
+        "[overflow] slide=" + location.slideIndex +
+        " el=" + location.elementId +
+        " occ=" + Math.round(metrics.occupancyRatio * 100) + "%" +
+        " lines=" + metrics.requiredLines +
+        " suggest=" + suggestion
+      );
+    }
+  }
+
+  Logger.log(
+    "[overflow] measured=" + measured +
+    " overflow=" + overflow +
+    " cannotFit=" + cannotFit +
+    " unmeasured=" + unmeasured
+  );
+}
 
 function onOpen(): void {
   SlidesApp.getUi()
@@ -89,6 +145,9 @@ function translatePresentation(
 
   const bodyRows: MemoryRow[] = [];
   const notesRows: MemoryRow[] = [];
+  // Ranges translated this run, kept so overflow can be evaluated after the
+  // autofit scale is baked into the font sizes (phase 7, suggestion-only).
+  const translatedRanges: CollectedRange[] = [];
   let elementsTranslated = 0;
   let slidesTranslated = 0;
   const startTime = Date.now();
@@ -143,6 +202,7 @@ function translatePresentation(
         } else {
           bodyRows.push(...rows);
         }
+        translatedRanges.push(range);
         seenGroups.add(gk);
         elementsTranslated++;
       }
@@ -152,6 +212,14 @@ function translatePresentation(
     // Bake the shrink-to-fit scale into the translated text, then persist rows.
     applyAutofitScales(presentation, autofitScales);
     flush();
+    // Evaluate overflow after baking: the font sizes now hold the effective
+    // (rendered) size, so pass scale 1. Suggestion-only — no slide changes.
+    logOverflow(
+      translatedRanges.map((r) => ({
+        location: r.location,
+        metrics: evaluateOverflow(r.textRange, r.geometry, 1),
+      }))
+    );
   }
 
   if (timedOut) {
@@ -178,6 +246,34 @@ interface ElementRef {
   kind: UnitKind;
   shape?: GoogleAppsScript.Slides.Shape;
   table?: GoogleAppsScript.Slides.Table;
+}
+
+// Usable text area for a resolved element, mirroring traversal's geometry
+// (table cells are approximated by splitting the table evenly). Returns null
+// for notes or when the box cannot be measured.
+function geometryForRef(
+  index: Map<string, ElementRef>,
+  loc: UnitLocation
+): BoxGeometry | null {
+  const ref = index.get(loc.elementId);
+  if (!ref) return null;
+  try {
+    if (ref.table) {
+      const cols = ref.table.getNumColumns();
+      const rows = ref.table.getNumRows();
+      if (cols <= 0 || rows <= 0) return null;
+      return boxGeometryFromSize(
+        ref.table.getWidth() / cols,
+        ref.table.getHeight() / rows
+      );
+    }
+    if (ref.shape && ref.kind === "shape") {
+      return boxGeometryFromSize(ref.shape.getWidth(), ref.shape.getHeight());
+    }
+  } catch (_) {
+    // best-effort
+  }
+  return null;
 }
 
 // Re-apply edited translations from the sheet. Only elements whose current
@@ -232,6 +328,10 @@ function applyFromSheet(targetLanguage: string): TranslationResult {
   const startTime = Date.now();
   let processed = 0;
   const total = groups.size;
+  const appliedMetrics: Array<{
+    location: Omit<UnitLocation, "runIndex">;
+    metrics: OverflowMetrics;
+  }> = [];
 
   for (const group of groups.values()) {
     if (Date.now() - startTime > TIMEOUT_MS) {
@@ -262,7 +362,14 @@ function applyFromSheet(targetLanguage: string): TranslationResult {
     rebuildTextRange(textRange, group);
     elementsApplied++;
     touchedSlides.add(loc.slideId);
+    // Suggestion-only overflow check on the applied text (fonts already baked).
+    appliedMetrics.push({
+      location: loc,
+      metrics: evaluateOverflow(textRange, geometryForRef(index, loc), 1),
+    });
   }
+
+  logOverflow(appliedMetrics);
 
   return {
     success: true,
